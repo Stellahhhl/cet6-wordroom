@@ -1,5 +1,31 @@
 const wordPattern = /^[A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*)*$/;
 
+function parseStructuredLine(raw) {
+  const line = raw.trim().replace(/^\s*(?:\d+\s*[.、)）]|[-•])\s*/, '').replace(/\*\*|__/g, '');
+  const match = line.match(/^([A-Za-z][A-Za-z'’-]*(?: [A-Za-z][A-Za-z'’-]*)*?)\s*(?:(\/[^/]+\/|\[[^\]]+\])\s*)?((?:(?:adj|adv|pron|prep|conj|interj|aux|det|num|vt|vi|n|v)\.\s*(?:\/\s*)?)+)\s*(.+)$/i);
+  if (!match) return null;
+  const [,term,ipa,part,body]=match;
+  const [meaning,...extra]=body.split(/\s*(?:→|⇒|->)\s*/);
+  if (!/\p{Script=Han}/u.test(meaning)) return null;
+  return [term.replaceAll('’',"'"),part.trim(),meaning.trim(),ipa||'','',extra.join('；')];
+}
+
+function parsePastedWords(text) {
+  return text.split(/\r?\n/).flatMap(raw=>{
+    const line=raw.trim();
+    if(!line)return [];
+    if(raw.includes('\t')){
+      const fields=raw.split('\t').map(field=>field.trim());
+      return wordPattern.test(fields[0])?[fields]:[];
+    }
+    const structured=parseStructuredLine(line);
+    if(structured)return [structured];
+    const plain=line.replace(/^\d+\s*[.、)）]\s*/, '').replace(/\*\*|__/g,'');
+    const words=plain.split(/[\s,，]+/);
+    return words.every(word=>wordPattern.test(word))?words.map(word=>[word]):[];
+  });
+}
+
 async function readWordXml(file) {
   const bytes = await file.arrayBuffer();
   const view = new DataView(bytes);
@@ -75,6 +101,12 @@ function photoWords(text) {
   const words = new Map();
   const pos = /^(?:adj|adv|pron|prep|conj|interj|aux|det|num|vt|vi|n|v)\./i;
   for (const raw of text.split(/\r?\n/)) {
+    const structured=parseStructuredLine(raw);
+    if(structured){
+      const key=structured[0].toLowerCase();
+      if(!words.has(key))words.set(key,structured);
+      continue;
+    }
     const line = raw.trim().replace(/^[^A-Za-z]+/, '');
     const match = line.match(/^([A-Za-z][A-Za-z'-]*)\s*(.*)$/);
     if (!match) continue;
